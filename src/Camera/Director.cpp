@@ -3167,6 +3167,24 @@ namespace SD::Camera
 
 			auto first = subject.get();
 			auto second = counterpart.get();
+
+			// The player talking. Only a scene the player started takes it: as their turn
+			// if they're one of the two, otherwise in place of whoever of the two was heard
+			// longest ago. The player is always the second.
+			if (auto* player = static_cast<RE::Actor*>(RE::PlayerCharacter::GetSingleton()); a_speaker == player) {
+				if (sceneAutomatic || !first) {
+					return;
+				}
+				if (second.get() != player) {
+					const auto keep = second && sceneLastHeard == second->GetFormID() ? second : first;
+					static_cast<void>(Pair(keep.get(), player));
+				}
+				Log::Info(Log::Category::kDialogue, "Heard you | \"{}\""sv,
+					a_text.size() > 90 ? std::string{ a_text.substr(0, 90) } + "..." : std::string{ a_text });
+				ApplySceneCue(false, a_words, a_intensity);
+				sceneLastHeard = id;
+				return;
+			}
 			bool fromFirst = first && first.get() == a_speaker;
 			bool fromSecond = second && second.get() == a_speaker;
 

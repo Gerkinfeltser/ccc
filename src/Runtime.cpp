@@ -327,7 +327,10 @@ namespace SD::Runtime
 					Camera::Director::AbandonSuspension();
 				}
 			} else if (partner && (fresh || restaging || stageTail) && !Dialogue::MenuWatch::ScreenTaken() &&
-				(session.PlayerEngaged() || Camera::Director::Suspended() || stageTail)) {
+				(session.PlayerEngaged() || Camera::Director::Suspended() || stageTail) &&
+				// Off leaves the player's own conversations to the game's camera; scenes are
+				// still filmed.
+				Config::Bool("Direction", "bFilmYourConversations", true)) {
 				// Not while a pausing menu has the screen: staging into a frozen game would
 				// leave its changes (letterbox, HUD hide, topic list) stuck with nothing
 				// running to undo them. In practice this only lasts a frame or two.

@@ -443,6 +443,13 @@ namespace SD::Menu
 					"Only if this mod was the thing that took you out of it. A conversation "
 					"you started in third person leaves you in third person either way."));
 
+				// Read from the ini rather than Tunables; only Runtime's open check uses it.
+				bool filmYours = Config::Bool("Direction", "bFilmYourConversations", true);
+				static_cast<void>(ToggleRow("Film Your Own Conversations", filmYours,
+					"Direction", "bFilmYourConversations",
+					"Off leaves the game's camera alone when you talk to someone through the "
+					"dialogue menu. Other people's conversations are still filmed."));
+
 				EndRows();
 			}
 
