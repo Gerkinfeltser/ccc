@@ -944,7 +944,7 @@ namespace SD::Camera
 			read.reactionChance = std::clamp(Config::Int("Direction", "iReactionChance", 50), 0, 100);
 
 			read.persuasionBeat = Config::Bool("Direction", "bPersuasionBeat", true);
-			read.subtitlesInBar = Config::Bool("Direction", "bSubtitlesInBar", false);
+			read.subtitlesInBar = Config::Bool("Direction", "bSubtitlesInBar", true);
 			read.sceneAuto = Config::Bool("Direction", "bFilmScenesAuto", true);
 			read.sceneRange = std::clamp(Config::Int("Direction", "iSceneRange", 600), 150, 2000);
 			read.sceneWait = std::clamp(Config::Int("Direction", "iSceneWait", 150), 0, 600);
@@ -2434,28 +2434,44 @@ namespace SD::Camera
 			return std::max(sceneRange, 1000.0f);
 		}
 
-		[[nodiscard]] bool SceneBlocked(bool a_automatic)
+		// Why a scene can't start now, or empty if it can.
+		[[nodiscard]] std::string_view SceneBlocker(bool a_automatic)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			auto* ui = RE::UI::GetSingleton();
-			if (!player || !ui || !directing) {
-				return true;
+			if (!player || !ui) {
+				return "no game loaded"sv;
+			}
+			if (!directing) {
+				return "the mod is switched off (Camera page, top checkbox)"sv;
 			}
 			// Combat only keeps auto mode out: the key or a cue films a fight if asked to.
-			if ((a_automatic && player->IsInCombat()) || player->IsOnMount() || ui->GameIsPaused() ||
-				Dialogue::MenuWatch::ScreenTaken() || DialogueMenuOpen() ||
-				Dialogue::Session::GetSingleton().Active() || suspendedForMenu) {
-				return true;
+			if (a_automatic && player->IsInCombat()) {
+				return "combat"sv;
+			}
+			if (player->IsOnMount()) {
+				return "you're mounted"sv;
+			}
+			if (ui->GameIsPaused() || Dialogue::MenuWatch::ScreenTaken() || suspendedForMenu) {
+				return "a menu is open"sv;
+			}
+			if (DialogueMenuOpen() || Dialogue::Session::GetSingleton().Active()) {
+				return "you're in a conversation"sv;
 			}
 			// A drawn weapon usually means the player is about to do something else. The
 			// key still works; auto mode stays out of it.
 			if (a_automatic) {
 				const auto* state = player->AsActorState();
 				if (state && state->IsWeaponDrawn()) {
-					return true;
+					return "your weapon is drawn"sv;
 				}
 			}
-			return false;
+			return {};
+		}
+
+		[[nodiscard]] bool SceneBlocked(bool a_automatic)
+		{
+			return !SceneBlocker(a_automatic).empty();
 		}
 
 		// A scene the game is playing is filmed as a whole, not as a fixed pair. Every
@@ -2826,8 +2842,8 @@ namespace SD::Camera
 				Log::Info(Log::Category::kCamera, "Film cue ignored: already filming (send stop first)."sv);
 				return;
 			}
-			if (SceneBlocked(false)) {
-				Log::Info(Log::Category::kCamera, "Film cue ignored: not now (combat, a menu, a mount, or the mod is off)."sv);
+			if (const auto why = SceneBlocker(false); !why.empty()) {
+				Log::Info(Log::Category::kCamera, "Film cue ignored: {}."sv, why);
 				return;
 			}
 			auto* speaker = RE::TESForm::LookupByID<RE::Actor>(a_speaker);
@@ -2860,8 +2876,9 @@ namespace SD::Camera
 					"Film key ignored: you are in a conversation of your own."sv);
 				return;
 			}
-			if (SceneBlocked(false)) {
-				Log::Info(Log::Category::kCamera, "Film key ignored: not now (combat, a menu, a mount, or the mod is off)."sv);
+			if (const auto why = SceneBlocker(false); !why.empty()) {
+				Log::Info(Log::Category::kCamera, "Film key ignored: {}."sv, why);
+				Notify(fmt::format("Can't film: {}.", why).c_str());
 				return;
 			}
 

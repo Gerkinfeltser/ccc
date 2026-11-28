@@ -167,7 +167,7 @@ namespace SD::Camera
 		// The line being spoken sits centred in the bottom bar and follows it; with no
 		// bar, or one too thin for the text, it goes back over the picture. Draws the
 		// bars beneath the interface while on. [Direction] bSubtitlesInBar.
-		bool subtitlesInBar{ false };
+		bool subtitlesInBar{ true };
 
 		// Film other people: two NPCs talking to each other are filmed like a
 		// conversation of the player's own, either with the Film Their Conversation
