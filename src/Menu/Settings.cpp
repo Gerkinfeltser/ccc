@@ -444,11 +444,12 @@ namespace SD::Menu
 					"you started in third person leaves you in third person either way."));
 
 				// Read from the ini rather than Tunables; only Runtime's open check uses it.
-				bool filmYours = Config::Bool("Direction", "bFilmYourConversations", true);
-				static_cast<void>(ToggleRow("Film Your Own Conversations", filmYours,
-					"Direction", "bFilmYourConversations",
-					"Off leaves the game's camera alone when you talk to someone through the "
-					"dialogue menu. Other people's conversations are still filmed."));
+				bool filmMenu = Config::Bool("Direction", "bFilmDialogueMenu", true);
+				static_cast<void>(ToggleRow("Film Dialogue Menu Conversations", filmMenu,
+					"Direction", "bFilmDialogueMenu",
+					"When you talk to someone through the game's dialogue menu (the topic "
+					"list). Off leaves the game's camera alone there. Scenes you film with the "
+					"key or a cue, and other people's conversations, aren't affected."));
 
 				EndRows();
 			}
