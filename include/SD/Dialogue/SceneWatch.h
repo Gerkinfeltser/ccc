@@ -70,6 +70,10 @@ namespace SD::Dialogue
 		// press already shows intent. a_viewCos is how close to the middle of the view
 		// the scene must be, as the cosine of the angle off the camera's axis (-1
 		// skips the check). a_maxAge is how recent the newest line must be.
+		// The person nearest the middle of the view, talking or not, as `speaker`, with
+		// the player as `other`. a_range and a_viewCos as for Find.
+		[[nodiscard]] static std::optional<SceneCast> Looked(float a_range, float a_viewCos);
+
 		[[nodiscard]] static std::optional<SceneCast> Find(float a_range, bool a_strict, float a_viewCos,
 			float a_maxAge);
 

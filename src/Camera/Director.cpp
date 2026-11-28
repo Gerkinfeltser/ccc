@@ -287,6 +287,8 @@ namespace SD::Camera
 		// filming stops.
 		std::atomic<std::uint64_t> requestLine{ 0 };
 		bool                       sceneScripted{ false };
+		// Who of the two was heard last, for a held scene's newcomer (see SceneLine).
+		RE::FormID sceneLastHeard{ 0 };
 
 		// The cued shot waiting for its cut. Once on screen it's Shot::Cued, and holds
 		// against CCC's own cuts until the speaker changes (turnSerial moves on).
@@ -2749,7 +2751,8 @@ namespace SD::Camera
 			return Present(subject.get().get()) && Present(counterpart.get().get());
 		}
 
-		bool StartScene(const Dialogue::SceneCast& a_cast, bool a_automatic)
+		// a_onYou: open on the player when they're the second of the two.
+		bool StartScene(const Dialogue::SceneCast& a_cast, bool a_automatic, bool a_onYou = false)
 		{
 			auto speaker = a_cast.speaker.get();
 			auto other = a_cast.other.get();
@@ -2771,7 +2774,9 @@ namespace SD::Camera
 			counterpart = other->GetHandle();
 			sceneAutomatic = a_automatic;
 			sceneKey = KeyFor(speaker.get(), a_cast.key);
-			sceneSpeakerIsA = true;
+			const bool onYou = a_onYou && other.get() == static_cast<RE::Actor*>(RE::PlayerCharacter::GetSingleton());
+			sceneSpeakerIsA = !onYou;
+			sceneLastHeard = 0;
 			sceneLineAt = Clock::now();
 			sceneLineSeconds = 0.0f;
 			sceneTalkSeen = false;
@@ -2790,9 +2795,9 @@ namespace SD::Camera
 			sceneQuietSince = Clock::now() + std::chrono::seconds(a_automatic ? 2 : 6);
 
 			Log::Info(Log::Category::kCamera,
-				"Filming {} and {} ({}; the second found as {}){}."sv, NameOf(speaker.get()), NameOf(other.get()),
+				"Filming {} and {} ({}; the second found as {}){}{}."sv, NameOf(speaker.get()), NameOf(other.get()),
 				a_automatic ? "you stood still"sv : "by key"sv, a_cast.how,
-				scene ? "; the whole scene is filmed, whoever speaks"sv : ""sv);
+				scene ? "; the whole scene is filmed, whoever speaks"sv : ""sv, onYou ? "; starting on you"sv : ""sv);
 
 			Director::Open(speaker.get());
 
@@ -2854,10 +2859,18 @@ namespace SD::Camera
 				return;
 			}
 
-			// The key reaches further than auto mode (a deliberate press at a scene across
-			// the room), looks 20 seconds back (banter has long pauses), and accepts about
-			// 65 degrees from the view direction.
-			const auto cast = Dialogue::SceneWatch::Find(std::max(sceneRange, 1000.0f), false, 0.42f, 20.0f);
+			// The one nearest the middle of the view first, talking or not (within about 25
+			// degrees), filmed with the player and opening on the player.
+			const float reach = std::max(sceneRange, 1000.0f);
+			if (const auto looked = Dialogue::SceneWatch::Looked(reach, 0.9f)) {
+				static_cast<void>(StartScene(*looked, false, true));
+				return;
+			}
+
+			// Otherwise someone talking. The key reaches further than auto mode (a
+			// deliberate press at a scene across the room), looks 20 seconds back (banter
+			// has long pauses), and accepts about 65 degrees from the view direction.
+			const auto cast = Dialogue::SceneWatch::Find(reach, false, 0.42f, 20.0f);
 			if (!cast && Dialogue::SceneWatch::Deaf()) {
 				Log::Info(Log::Category::kCamera,
 					"Film key: subtitles are off and this game version can't be heard without them."sv);
@@ -3174,12 +3187,23 @@ namespace SD::Camera
 
 				auto listener = Addressee(a_speaker);
 				ApplySceneCue(Pair(a_speaker, listener.get()), a_words, a_intensity);
+				sceneLastHeard = id;
 				return;
 			}
 
 			if (!fromFirst && !fromSecond) {
 				auto* player = RE::PlayerCharacter::GetSingleton();
-				if (second && second.get() == static_cast<RE::Actor*>(player) && CanJoin(a_speaker, first.get())) {
+				const bool secondIsYou = second && second.get() == static_cast<RE::Actor*>(player);
+				// A held scene films the last two who spoke: someone new near either takes the
+				// place of whoever of the two was heard longest ago (the first, if neither yet).
+				if (!sceneAutomatic &&
+					(CanJoin(a_speaker, first.get()) || (second && !secondIsYou && CanJoin(a_speaker, second.get())))) {
+					const auto keep = second && sceneLastHeard == second->GetFormID() ? second : first;
+					ApplySceneCue(Pair(a_speaker, keep.get()), a_words, a_intensity);
+					sceneLastHeard = id;
+					return;
+				}
+				if (secondIsYou && CanJoin(a_speaker, first.get())) {
 					Recast(a_speaker);
 					fromSecond = true;
 				} else {
@@ -3192,6 +3216,7 @@ namespace SD::Camera
 			}
 
 			ApplySceneCue(fromFirst, a_words, a_intensity);
+			sceneLastHeard = id;
 		}
 
 		// A cue said this person starts a line of the script now.
@@ -6139,6 +6164,7 @@ namespace SD::Camera
 		counterpart = {};
 		sceneAutomatic = false;
 		sceneWaitExempt = false;
+		sceneLastHeard = 0;
 		sceneAheadReported = 0;
 
 		// Cleared rather than left at the last value: a suspend closes and a resume
@@ -7125,6 +7151,12 @@ namespace SD::Camera
 		// walker rather than watching them leave.
 		if (walkerCut && shotSince == shotBefore) {
 			DropStill("no other setup places here"sv);
+			// The posture hold too, or it freezes the frame again next frame and they're
+			// seen leaving it over and over.
+			if (shotHold.engaged) {
+				shotHold = {};
+				Log::Info(Log::Category::kContinuity, "Held frame: no other setup places here; following them again."sv);
+			}
 		}
 
 		// The move runs on this shot's own duration, not the staleness ceiling; at the
