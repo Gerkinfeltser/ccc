@@ -2782,7 +2782,7 @@ namespace SD::Camera
 			sceneAheadReported = 0;
 			if (sceneWaitExempt) {
 				Log::Info(Log::Category::kCamera,
-					"The scene is only repeating itself; filmed anyway because you asked, until you move."sv);
+					"The scene is only repeating itself; filmed anyway because you asked, until you press the film key."sv);
 			}
 
 			// Time for the next line before silence counts. Longer for the key, which is
@@ -2928,7 +2928,12 @@ namespace SD::Camera
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			const bool playing = FilmedScenePlaying();
 
-			if (!a || !b || !player || a->IsDead() || b->IsDead() || !a->Is3DLoaded() || !b->Is3DLoaded()) {
+			// Started by the film key or a cue: held until the key or a stop cue. Only
+			// someone unloading or the player's own conversation ends it as well; not a
+			// death, combat, moving, distance or silence.
+			const bool held = !sceneAutomatic;
+
+			if (!a || !b || !player || (!held && (a->IsDead() || b->IsDead())) || !a->Is3DLoaded() || !b->Is3DLoaded()) {
 				if (!(playing && ReplaceGone())) {
 					a_why = "one of them is gone"sv;
 					return true;
@@ -2939,14 +2944,14 @@ namespace SD::Camera
 
 			// The player fighting always ends it. The filmed NPCs fighting only ends it
 			// outside a game scene, where combat can be part of the scene.
-			if (player->IsInCombat() || (!playing && (a->IsInCombat() || b->IsInCombat()))) {
+			if (!held && (player->IsInCombat() || (!playing && (a->IsInCombat() || b->IsInCombat())))) {
 				a_why = "combat"sv;
 				return true;
 			}
 
 			// Moving takes the camera back. The scene is snoozed so auto mode doesn't
 			// start again the moment the player stops.
-			if (PlayerMoving()) {
+			if (!held && PlayerMoving()) {
 				a_why = "you moved"sv;
 				sceneTrigger.Snooze(sceneKey);
 				return true;
@@ -2969,13 +2974,13 @@ namespace SD::Camera
 			const auto  here = player->GetPosition();
 			const float toA = Distance(here, a->GetPosition());
 			const float toB = b.get() == player ? toA : Distance(here, b->GetPosition());
-			if (std::min(toA, toB) > std::max(sceneRange * 2.0f, 1200.0f)) {
+			if (!held && std::min(toA, toB) > std::max(sceneRange * 2.0f, 1200.0f)) {
 				a_why = "they walked away"sv;
 				return true;
 			}
 
 			// A script says when lines start, and stops filming itself.
-			if (sceneScripted) {
+			if (sceneScripted || held) {
 				return false;
 			}
 
