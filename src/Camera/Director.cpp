@@ -2427,6 +2427,13 @@ namespace SD::Camera
 		}
 
 		// Anything that rules out filming other NPCs, by key or automatically.
+		// How far the film key reaches, and who may join a scene it started: from the
+		// player, not from the two being filmed.
+		[[nodiscard]] float KeyReach()
+		{
+			return std::max(sceneRange, 1000.0f);
+		}
+
 		[[nodiscard]] bool SceneBlocked(bool a_automatic)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -2434,7 +2441,8 @@ namespace SD::Camera
 			if (!player || !ui || !directing) {
 				return true;
 			}
-			if (player->IsInCombat() || player->IsOnMount() || ui->GameIsPaused() ||
+			// Combat only keeps auto mode out: the key or a cue films a fight if asked to.
+			if ((a_automatic && player->IsInCombat()) || player->IsOnMount() || ui->GameIsPaused() ||
 				Dialogue::MenuWatch::ScreenTaken() || DialogueMenuOpen() ||
 				Dialogue::Session::GetSingleton().Active() || suspendedForMenu) {
 				return true;
@@ -2751,8 +2759,7 @@ namespace SD::Camera
 			return Present(subject.get().get()) && Present(counterpart.get().get());
 		}
 
-		// a_onYou: open on the player when they're the second of the two.
-		bool StartScene(const Dialogue::SceneCast& a_cast, bool a_automatic, bool a_onYou = false)
+		bool StartScene(const Dialogue::SceneCast& a_cast, bool a_automatic)
 		{
 			auto speaker = a_cast.speaker.get();
 			auto other = a_cast.other.get();
@@ -2774,8 +2781,7 @@ namespace SD::Camera
 			counterpart = other->GetHandle();
 			sceneAutomatic = a_automatic;
 			sceneKey = KeyFor(speaker.get(), a_cast.key);
-			const bool onYou = a_onYou && other.get() == static_cast<RE::Actor*>(RE::PlayerCharacter::GetSingleton());
-			sceneSpeakerIsA = !onYou;
+			sceneSpeakerIsA = true;
 			sceneLastHeard = 0;
 			sceneLineAt = Clock::now();
 			sceneLineSeconds = 0.0f;
@@ -2795,9 +2801,9 @@ namespace SD::Camera
 			sceneQuietSince = Clock::now() + std::chrono::seconds(a_automatic ? 2 : 6);
 
 			Log::Info(Log::Category::kCamera,
-				"Filming {} and {} ({}; the second found as {}){}{}."sv, NameOf(speaker.get()), NameOf(other.get()),
+				"Filming {} and {} ({}; the second found as {}){}."sv, NameOf(speaker.get()), NameOf(other.get()),
 				a_automatic ? "you stood still"sv : "by key"sv, a_cast.how,
-				scene ? "; the whole scene is filmed, whoever speaks"sv : ""sv, onYou ? "; starting on you"sv : ""sv);
+				scene ? "; the whole scene is filmed, whoever speaks"sv : ""sv);
 
 			Director::Open(speaker.get());
 
@@ -2859,11 +2865,11 @@ namespace SD::Camera
 				return;
 			}
 
-			// The one nearest the middle of the view first, talking or not (within about 25
-			// degrees), filmed with the player and opening on the player.
-			const float reach = std::max(sceneRange, 1000.0f);
+			// The one nearest the middle of the view first, talking or not, in a fight or
+			// not (within about 25 degrees), filmed with the player and opening on them.
+			const float reach = KeyReach();
 			if (const auto looked = Dialogue::SceneWatch::Looked(reach, 0.9f)) {
-				static_cast<void>(StartScene(*looked, false, true));
+				static_cast<void>(StartScene(*looked, false));
 				return;
 			}
 
@@ -3193,24 +3199,29 @@ namespace SD::Camera
 
 			if (!fromFirst && !fromSecond) {
 				auto* player = RE::PlayerCharacter::GetSingleton();
-				const bool secondIsYou = second && second.get() == static_cast<RE::Actor*>(player);
-				// A held scene films the last two who spoke: someone new near either takes the
-				// place of whoever of the two was heard longest ago (the first, if neither yet).
-				if (!sceneAutomatic &&
-					(CanJoin(a_speaker, first.get()) || (second && !secondIsYou && CanJoin(a_speaker, second.get())))) {
-					const auto keep = second && sceneLastHeard == second->GetFormID() ? second : first;
-					ApplySceneCue(Pair(a_speaker, keep.get()), a_words, a_intensity);
-					sceneLastHeard = id;
+				const bool  secondIsYou = second && second.get() == static_cast<RE::Actor*>(player);
+				const float fromYou = player ? Distance(player->GetPosition(), a_speaker->GetPosition()) : 0.0f;
+				// A held scene films the last two who spoke: anyone in reach of the player who
+				// speaks takes the place of whoever of the two was heard longest ago (the
+				// first, if neither yet). A fight doesn't stop them.
+				if (!sceneAutomatic) {
+					if (a_speaker->Is3DLoaded() && !a_speaker->IsDead() && fromYou <= KeyReach()) {
+						const auto keep = second && sceneLastHeard == second->GetFormID() ? second : first;
+						ApplySceneCue(Pair(a_speaker, keep.get()), a_words, a_intensity);
+						sceneLastHeard = id;
+						return;
+					}
+					Log::Info(Log::Category::kDialogue, "Ignored a line from {} [{:08X}], {:.0f} units from you: {}."sv,
+						NameOf(a_speaker), id, fromYou, fromYou > KeyReach() ? "too far"sv : "not loaded or dead"sv);
 					return;
 				}
 				if (secondIsYou && CanJoin(a_speaker, first.get())) {
 					Recast(a_speaker);
 					fromSecond = true;
 				} else {
-					const char* who = a_speaker->GetName();
 					Log::Info(Log::Category::kDialogue,
-						"Ignored a line from {} — not one of the two being filmed."sv,
-						(who && *who) ? who : "<unnamed>");
+						"Ignored a line from {} [{:08X}], {:.0f} units from you — not one of the two being filmed."sv,
+						NameOf(a_speaker), id, fromYou);
 					return;
 				}
 			}
@@ -6687,7 +6698,7 @@ namespace SD::Camera
 		// them, and the game will still open a follower's dialogue during that. If the
 		// fight actually reaches them the menu closes and this releases as usual.
 		if (auto* player = RE::PlayerCharacter::GetSingleton();
-			player && player->IsInCombat() && (sceneMode || !DialogueMenuOpen())) {
+			player && player->IsInCombat() && (sceneMode ? sceneAutomatic : !DialogueMenuOpen())) {
 			Log::Info(Log::Category::kCamera, "Combat started; releasing."sv);
 			Close();
 			return;

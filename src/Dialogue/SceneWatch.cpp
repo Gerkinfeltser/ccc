@@ -430,8 +430,10 @@ namespace SD::Dialogue
 		RE::NiPointer<RE::Actor> best{};
 		float                    bestFacing = a_viewCos;
 		for (auto& handle : lists->highActorHandles) {
+			// As Usable, but someone fighting can be filmed when asked for.
 			auto actor = handle.get();
-			if (!Usable(actor.get(), player) || actor.get() == partner || Distance(here, actor->GetPosition()) > a_range) {
+			if (!actor || actor.get() == player || !actor->Is3DLoaded() || actor->IsDead() || actor->IsDisabled() ||
+				actor.get() == partner || Distance(here, actor->GetPosition()) > a_range) {
 				continue;
 			}
 			if (const float facing = Facing(HeadOf(actor.get())); facing > bestFacing) {
