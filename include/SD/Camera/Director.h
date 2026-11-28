@@ -172,7 +172,8 @@ namespace SD::Camera
 		// Film other people: two NPCs talking to each other are filmed like a
 		// conversation of the player's own, either with the Film Their Conversation
 		// key or, with this on, once the player has stood still within sceneRange of
-		// an exchange in front of them for sceneWait. Moving hands the camera back.
+		// an exchange in front of them for sceneWait. Moving hands an automatic one back;
+		// one the key or a cue started is held until the key or a stop cue (see SceneOver).
 		// [Direction] bFilmScenesAuto, iSceneRange (world units, to the nearer of the
 		// two), iSceneWait (hundredths).
 		bool sceneAuto{ true };

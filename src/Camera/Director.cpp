@@ -287,6 +287,8 @@ namespace SD::Camera
 		// filming stops.
 		std::atomic<std::uint64_t> requestLine{ 0 };
 		bool                       sceneScripted{ false };
+		// Who of the two was heard last, for a held scene's newcomer (see SceneLine).
+		RE::FormID sceneLastHeard{ 0 };
 
 		// The cued shot waiting for its cut. Once on screen it's Shot::Cued, and holds
 		// against CCC's own cuts until the speaker changes (turnSerial moves on).
@@ -2425,6 +2427,13 @@ namespace SD::Camera
 		}
 
 		// Anything that rules out filming other NPCs, by key or automatically.
+		// How far the film key reaches, and who may join a scene it started: from the
+		// player, not from the two being filmed.
+		[[nodiscard]] float KeyReach()
+		{
+			return std::max(sceneRange, 1000.0f);
+		}
+
 		[[nodiscard]] bool SceneBlocked(bool a_automatic)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -2432,7 +2441,8 @@ namespace SD::Camera
 			if (!player || !ui || !directing) {
 				return true;
 			}
-			if (player->IsInCombat() || player->IsOnMount() || ui->GameIsPaused() ||
+			// Combat only keeps auto mode out: the key or a cue films a fight if asked to.
+			if ((a_automatic && player->IsInCombat()) || player->IsOnMount() || ui->GameIsPaused() ||
 				Dialogue::MenuWatch::ScreenTaken() || DialogueMenuOpen() ||
 				Dialogue::Session::GetSingleton().Active() || suspendedForMenu) {
 				return true;
@@ -2772,6 +2782,7 @@ namespace SD::Camera
 			sceneAutomatic = a_automatic;
 			sceneKey = KeyFor(speaker.get(), a_cast.key);
 			sceneSpeakerIsA = true;
+			sceneLastHeard = 0;
 			sceneLineAt = Clock::now();
 			sceneLineSeconds = 0.0f;
 			sceneTalkSeen = false;
@@ -2782,7 +2793,7 @@ namespace SD::Camera
 			sceneAheadReported = 0;
 			if (sceneWaitExempt) {
 				Log::Info(Log::Category::kCamera,
-					"The scene is only repeating itself; filmed anyway because you asked, until you move."sv);
+					"The scene is only repeating itself; filmed anyway because you asked, until you press the film key."sv);
 			}
 
 			// Time for the next line before silence counts. Longer for the key, which is
@@ -2854,10 +2865,18 @@ namespace SD::Camera
 				return;
 			}
 
-			// The key reaches further than auto mode (a deliberate press at a scene across
-			// the room), looks 20 seconds back (banter has long pauses), and accepts about
-			// 65 degrees from the view direction.
-			const auto cast = Dialogue::SceneWatch::Find(std::max(sceneRange, 1000.0f), false, 0.42f, 20.0f);
+			// The one nearest the middle of the view first, talking or not, in a fight or
+			// not (within about 25 degrees), filmed with the player and opening on them.
+			const float reach = KeyReach();
+			if (const auto looked = Dialogue::SceneWatch::Looked(reach, 0.9f)) {
+				static_cast<void>(StartScene(*looked, false));
+				return;
+			}
+
+			// Otherwise someone talking. The key reaches further than auto mode (a
+			// deliberate press at a scene across the room), looks 20 seconds back (banter
+			// has long pauses), and accepts about 65 degrees from the view direction.
+			const auto cast = Dialogue::SceneWatch::Find(reach, false, 0.42f, 20.0f);
 			if (!cast && Dialogue::SceneWatch::Deaf()) {
 				Log::Info(Log::Category::kCamera,
 					"Film key: subtitles are off and this game version can't be heard without them."sv);
@@ -2928,7 +2947,12 @@ namespace SD::Camera
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			const bool playing = FilmedScenePlaying();
 
-			if (!a || !b || !player || a->IsDead() || b->IsDead() || !a->Is3DLoaded() || !b->Is3DLoaded()) {
+			// Started by the film key or a cue: held until the key or a stop cue. Only
+			// someone unloading or the player's own conversation ends it as well; not a
+			// death, combat, moving, distance or silence.
+			const bool held = !sceneAutomatic;
+
+			if (!a || !b || !player || (!held && (a->IsDead() || b->IsDead())) || !a->Is3DLoaded() || !b->Is3DLoaded()) {
 				if (!(playing && ReplaceGone())) {
 					a_why = "one of them is gone"sv;
 					return true;
@@ -2939,14 +2963,14 @@ namespace SD::Camera
 
 			// The player fighting always ends it. The filmed NPCs fighting only ends it
 			// outside a game scene, where combat can be part of the scene.
-			if (player->IsInCombat() || (!playing && (a->IsInCombat() || b->IsInCombat()))) {
+			if (!held && (player->IsInCombat() || (!playing && (a->IsInCombat() || b->IsInCombat())))) {
 				a_why = "combat"sv;
 				return true;
 			}
 
 			// Moving takes the camera back. The scene is snoozed so auto mode doesn't
 			// start again the moment the player stops.
-			if (PlayerMoving()) {
+			if (!held && PlayerMoving()) {
 				a_why = "you moved"sv;
 				sceneTrigger.Snooze(sceneKey);
 				return true;
@@ -2969,13 +2993,13 @@ namespace SD::Camera
 			const auto  here = player->GetPosition();
 			const float toA = Distance(here, a->GetPosition());
 			const float toB = b.get() == player ? toA : Distance(here, b->GetPosition());
-			if (std::min(toA, toB) > std::max(sceneRange * 2.0f, 1200.0f)) {
+			if (!held && std::min(toA, toB) > std::max(sceneRange * 2.0f, 1200.0f)) {
 				a_why = "they walked away"sv;
 				return true;
 			}
 
 			// A script says when lines start, and stops filming itself.
-			if (sceneScripted) {
+			if (sceneScripted || held) {
 				return false;
 			}
 
@@ -3169,24 +3193,41 @@ namespace SD::Camera
 
 				auto listener = Addressee(a_speaker);
 				ApplySceneCue(Pair(a_speaker, listener.get()), a_words, a_intensity);
+				sceneLastHeard = id;
 				return;
 			}
 
 			if (!fromFirst && !fromSecond) {
 				auto* player = RE::PlayerCharacter::GetSingleton();
-				if (second && second.get() == static_cast<RE::Actor*>(player) && CanJoin(a_speaker, first.get())) {
+				const bool  secondIsYou = second && second.get() == static_cast<RE::Actor*>(player);
+				const float fromYou = player ? Distance(player->GetPosition(), a_speaker->GetPosition()) : 0.0f;
+				// A held scene films the last two who spoke: anyone in reach of the player who
+				// speaks takes the place of whoever of the two was heard longest ago (the
+				// first, if neither yet). A fight doesn't stop them.
+				if (!sceneAutomatic) {
+					if (a_speaker->Is3DLoaded() && !a_speaker->IsDead() && fromYou <= KeyReach()) {
+						const auto keep = second && sceneLastHeard == second->GetFormID() ? second : first;
+						ApplySceneCue(Pair(a_speaker, keep.get()), a_words, a_intensity);
+						sceneLastHeard = id;
+						return;
+					}
+					Log::Info(Log::Category::kDialogue, "Ignored a line from {} [{:08X}], {:.0f} units from you: {}."sv,
+						NameOf(a_speaker), id, fromYou, fromYou > KeyReach() ? "too far"sv : "not loaded or dead"sv);
+					return;
+				}
+				if (secondIsYou && CanJoin(a_speaker, first.get())) {
 					Recast(a_speaker);
 					fromSecond = true;
 				} else {
-					const char* who = a_speaker->GetName();
 					Log::Info(Log::Category::kDialogue,
-						"Ignored a line from {} — not one of the two being filmed."sv,
-						(who && *who) ? who : "<unnamed>");
+						"Ignored a line from {} [{:08X}], {:.0f} units from you — not one of the two being filmed."sv,
+						NameOf(a_speaker), id, fromYou);
 					return;
 				}
 			}
 
 			ApplySceneCue(fromFirst, a_words, a_intensity);
+			sceneLastHeard = id;
 		}
 
 		// A cue said this person starts a line of the script now.
@@ -6134,6 +6175,7 @@ namespace SD::Camera
 		counterpart = {};
 		sceneAutomatic = false;
 		sceneWaitExempt = false;
+		sceneLastHeard = 0;
 		sceneAheadReported = 0;
 
 		// Cleared rather than left at the last value: a suspend closes and a resume
@@ -6656,7 +6698,7 @@ namespace SD::Camera
 		// them, and the game will still open a follower's dialogue during that. If the
 		// fight actually reaches them the menu closes and this releases as usual.
 		if (auto* player = RE::PlayerCharacter::GetSingleton();
-			player && player->IsInCombat() && (sceneMode || !DialogueMenuOpen())) {
+			player && player->IsInCombat() && (sceneMode ? sceneAutomatic : !DialogueMenuOpen())) {
 			Log::Info(Log::Category::kCamera, "Combat started; releasing."sv);
 			Close();
 			return;
@@ -7120,6 +7162,12 @@ namespace SD::Camera
 		// walker rather than watching them leave.
 		if (walkerCut && shotSince == shotBefore) {
 			DropStill("no other setup places here"sv);
+			// The posture hold too, or it freezes the frame again next frame and they're
+			// seen leaving it over and over.
+			if (shotHold.engaged) {
+				shotHold = {};
+				Log::Info(Log::Category::kContinuity, "Held frame: no other setup places here; following them again."sv);
+			}
 		}
 
 		// The move runs on this shot's own duration, not the staleness ceiling; at the

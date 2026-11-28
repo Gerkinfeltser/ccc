@@ -165,13 +165,14 @@ namespace SD::Dialogue
 			return {};
 		}
 
-		// Is this point in front of the camera, within the cone a_cos describes?
-		[[nodiscard]] bool InView(const RE::NiPoint3& a_point, float a_cos)
+		// The cosine of the angle between the camera's axis and this point: 1 dead
+		// ahead. 1 too when there's no camera to ask, so nothing is refused for it.
+		[[nodiscard]] float Facing(const RE::NiPoint3& a_point)
 		{
 			auto* camera = RE::PlayerCamera::GetSingleton();
 			auto* root = camera ? camera->cameraRoot.get() : nullptr;
 			if (!root) {
-				return true;  // nothing to ask; do not refuse on a missing camera
+				return 1.0f;
 			}
 
 			const auto& eye = root->world.translate;
@@ -180,7 +181,7 @@ namespace SD::Dialogue
 			float dz = a_point.z - eye.z;
 			const float length = std::sqrt(dx * dx + dy * dy + dz * dz);
 			if (length < 1.0f) {
-				return true;
+				return 1.0f;
 			}
 			dx /= length;
 			dy /= length;
@@ -188,8 +189,13 @@ namespace SD::Dialogue
 
 			// The camera node looks down its own Y axis.
 			const auto& r = root->world.rotate;
-			const float facing = r.entry[0][1] * dx + r.entry[1][1] * dy + r.entry[2][1] * dz;
-			return facing >= a_cos;
+			return r.entry[0][1] * dx + r.entry[1][1] * dy + r.entry[2][1] * dz;
+		}
+
+		// Is this point in front of the camera, within the cone a_cos describes?
+		[[nodiscard]] bool InView(const RE::NiPoint3& a_point, float a_cos)
+		{
+			return Facing(a_point) >= a_cos;
 		}
 
 		[[nodiscard]] RE::NiPoint3 HeadOf(RE::Actor* a_actor)
@@ -404,6 +410,47 @@ namespace SD::Dialogue
 			}
 		}
 		return speakers;
+	}
+
+	std::optional<SceneCast> SceneWatch::Looked(float a_range, float a_viewCos)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* lists = RE::ProcessLists::GetSingleton();
+		if (!player || !lists) {
+			return std::nullopt;
+		}
+
+		// The player's own partner is the player's conversation, not a scene.
+		RE::TESObjectREFR* partner = nullptr;
+		if (auto* manager = RE::MenuTopicManager::GetSingleton()) {
+			partner = manager->speaker.get().get();
+		}
+
+		const auto               here = player->GetPosition();
+		RE::NiPointer<RE::Actor> best{};
+		float                    bestFacing = a_viewCos;
+		for (auto& handle : lists->highActorHandles) {
+			// As Usable, but someone fighting can be filmed when asked for.
+			auto actor = handle.get();
+			if (!actor || actor.get() == player || !actor->Is3DLoaded() || actor->IsDead() || actor->IsDisabled() ||
+				actor.get() == partner || Distance(here, actor->GetPosition()) > a_range) {
+				continue;
+			}
+			if (const float facing = Facing(HeadOf(actor.get())); facing > bestFacing) {
+				bestFacing = facing;
+				best = actor;
+			}
+		}
+		if (!best) {
+			return std::nullopt;
+		}
+
+		SceneCast cast{};
+		cast.speaker = best->GetHandle();
+		cast.other = player->GetHandle();
+		cast.how = "you, filming the one you're looking at"sv;
+		cast.key = PairKey(best->GetFormID(), player->GetFormID());
+		return cast;
 	}
 
 	std::optional<SceneCast> SceneWatch::Find(float a_range, bool a_strict, float a_viewCos, float a_maxAge)

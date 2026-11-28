@@ -51,9 +51,13 @@ namespace SD::Dialogue
 		// overlay over a conversation that hasn't moved, whereas menus opened by a
 		// dialogue topic take over the conversation. Anything added here needs the
 		// same argument.
+		//
+		// Magelight's text box (SkyrimNet's chat input) is the same: typing to the people
+		// being filmed shouldn't end the filming.
 		constexpr std::array kOverlayMenus{
 			"Console"sv,
 			"Console Native UI Menu"sv,
+			"MagelightFocus"sv,
 		};
 
 		// Whether the menu now opening owns the screen. Two tests: kPausesGame
