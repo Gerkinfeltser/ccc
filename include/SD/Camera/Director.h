@@ -323,6 +323,10 @@ namespace SD::Camera
 		// conversation.
 		static void RequestScene() noexcept;
 
+		// While filming a scene: ask SkyrimNet for a line from whoever the camera is
+		// on, said to the other of the two. Without SkyrimNet it only logs.
+		static void RequestTalk() noexcept;
+
 		// From the cue file. Film these two (speaker first), as the film key would
 		// film a pair it found. Ignored while already filming.
 		static void RequestFilm(RE::FormID a_speaker, RE::FormID a_other) noexcept;

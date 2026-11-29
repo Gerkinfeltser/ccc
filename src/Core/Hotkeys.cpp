@@ -31,6 +31,7 @@ namespace SD::Core
 			switch (a_action) {
 			case Action::kFraming:   return "iKeyFraming";
 			case Action::kFilmScene: return "iKeyFilmScene";
+			case Action::kTalk:      return "iKeyTalk";
 			default:                 return "iKeyNextAngle";
 			}
 		}
@@ -105,6 +106,9 @@ namespace SD::Core
 						case Action::kFilmScene:
 							Camera::Director::RequestScene();
 							break;
+						case Action::kTalk:
+							Camera::Director::RequestTalk();
+							break;
 						default:
 							Camera::Director::RequestCut();
 							break;
@@ -153,9 +157,10 @@ namespace SD::Core
 			return;
 		}
 
-		Log::Info(Log::Category::kCore, "Camera hotkeys listening: next angle {}, framing {}, film their conversation {}."sv,
+		Log::Info(Log::Category::kCore,
+			"Camera hotkeys listening: next angle {}, framing {}, film their conversation {}, make them talk {}."sv,
 			KeyName(Binding(Action::kNextAngle)), KeyName(Binding(Action::kFraming)),
-			KeyName(Binding(Action::kFilmScene)));
+			KeyName(Binding(Action::kFilmScene)), KeyName(Binding(Action::kTalk)));
 	}
 
 	void Hotkeys::Refresh()

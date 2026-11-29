@@ -93,6 +93,7 @@ namespace SD::Camera
 		Clock::time_point sceneEndedAt{};
 
 		std::atomic<bool>                requestScene{ false };
+		std::atomic<bool>                requestTalk{ false };
 		Dialogue::SceneTrigger           sceneTrigger;
 		Dialogue::SceneTrigger::Settings sceneTriggerSettings{};
 		float                            sceneRange{ 600.0f };
@@ -2906,6 +2907,43 @@ namespace SD::Camera
 				return;
 			}
 			static_cast<void>(StartScene(*cast, false));
+		}
+
+		// The talk key: SkyrimNet writes and voices a line for whoever is on camera,
+		// said to the other of the two. Called through Papyrus by name, so there's no
+		// build or load dependency on SkyrimNet. Empty text means SkyrimNet saves no
+		// event, only the line (SkyrimNetApi.psc, DirectNarration).
+		void Talk()
+		{
+			if (!staging || !sceneMode) {
+				Log::Info(Log::Category::kCamera, "Talk key ignored: not filming a scene."sv);
+				Notify("Not filming anyone.");
+				return;
+			}
+			auto*      player = static_cast<RE::Actor*>(RE::PlayerCharacter::GetSingleton());
+			const auto a = subject.get();
+			const auto b = counterpart.get();
+			RE::Actor* speaker = SubjectIsNpc() ? a.get() : b.get();
+			RE::Actor* listener = speaker == a.get() ? b.get() : a.get();
+			// The player's lines are the player's to say: the other one speaks instead.
+			if (speaker == player) {
+				std::swap(speaker, listener);
+			}
+			if (!speaker || !listener) {
+				return;
+			}
+
+			auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+			auto* args = RE::MakeFunctionArguments(RE::BSFixedString{ "" }, static_cast<RE::Actor*>(speaker),
+				static_cast<RE::Actor*>(listener));
+			if (!vm || !vm->DispatchStaticCall("SkyrimNetApi", "DirectNarration", args, none)) {
+				Log::Info(Log::Category::kCamera, "Talk key: SkyrimNet isn't installed or didn't answer."sv);
+				Notify("Make Them Talk needs SkyrimNet.");
+				return;
+			}
+			Log::Info(Log::Category::kCamera, "Asked SkyrimNet for a line from {} to {}."sv, NameOf(speaker),
+				NameOf(listener));
 		}
 
 		// Auto mode, every frame nothing is staged.
@@ -6571,6 +6609,9 @@ namespace SD::Camera
 			if (requestScene.exchange(false, std::memory_order_relaxed)) {
 				ToggleScene();
 			}
+			if (requestTalk.exchange(false, std::memory_order_relaxed)) {
+				Talk();
+			}
 			// After the film key, so "stop" then "film A B" in one poll switches pairs.
 			if (const auto pair = requestFilm.exchange(0, std::memory_order_relaxed)) {
 				FilmPair(static_cast<RE::FormID>(pair >> 32), static_cast<RE::FormID>(pair));
@@ -7402,6 +7443,11 @@ namespace SD::Camera
 	void Director::RequestScene() noexcept
 	{
 		requestScene.store(true, std::memory_order_relaxed);
+	}
+
+	void Director::RequestTalk() noexcept
+	{
+		requestTalk.store(true, std::memory_order_relaxed);
 	}
 
 	void Director::RequestFilm(RE::FormID a_speaker, RE::FormID a_other) noexcept

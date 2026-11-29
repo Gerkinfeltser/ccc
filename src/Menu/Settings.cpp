@@ -1029,6 +1029,7 @@ namespace SD::Menu
 				KeyRow("Next Angle", Action::kNextAngle);
 				KeyRow("Who To Look At", Action::kFraming);
 				KeyRow("Film Their Conversation", Action::kFilmScene);
+				KeyRow("Make Them Talk (SkyrimNet)", Action::kTalk);
 				EndRows();
 			}
 
