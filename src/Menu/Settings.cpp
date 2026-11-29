@@ -1030,6 +1030,14 @@ namespace SD::Menu
 				KeyRow("Who To Look At", Action::kFraming);
 				KeyRow("Film Their Conversation", Action::kFilmScene);
 				KeyRow("Make Them Talk (SkyrimNet)", Action::kTalk);
+				KeyRow("Next Person", Action::kNextPerson);
+
+				// Read once from the ini; only the next-person key uses it.
+				static int switchRange = Config::Int("Direction", "iSwitchRange", 1000);
+				static_cast<void>(SliderRow("Next Person Within", switchRange, 150, 3000, "Direction", "iSwitchRange",
+					"%d units",
+					"How far from you the Next Person key looks. Each press films the next one "
+					"out, nearest first, then starts over."));
 				EndRows();
 			}
 

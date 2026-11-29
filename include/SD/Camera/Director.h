@@ -327,6 +327,11 @@ namespace SD::Camera
 		// on, said to the other of the two. Without SkyrimNet it only logs.
 		static void RequestTalk() noexcept;
 
+		// Film the next person within [Direction] iSwitchRange of the player, nearest
+		// first, in place of whoever the camera is on. Outside a scene, starts one on
+		// the nearest.
+		static void RequestNextPerson() noexcept;
+
 		// From the cue file. Film these two (speaker first), as the film key would
 		// film a pair it found. Ignored while already filming.
 		static void RequestFilm(RE::FormID a_speaker, RE::FormID a_other) noexcept;

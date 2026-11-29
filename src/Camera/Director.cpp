@@ -94,6 +94,7 @@ namespace SD::Camera
 
 		std::atomic<bool>                requestScene{ false };
 		std::atomic<bool>                requestTalk{ false };
+		std::atomic<bool>                requestNextPerson{ false };
 		Dialogue::SceneTrigger           sceneTrigger;
 		Dialogue::SceneTrigger::Settings sceneTriggerSettings{};
 		float                            sceneRange{ 600.0f };
@@ -2944,6 +2945,7 @@ namespace SD::Camera
 			}
 			Log::Info(Log::Category::kCamera, "Asked SkyrimNet for a line from {} to {}."sv, NameOf(speaker),
 				NameOf(listener));
+			Notify(fmt::format("Asking {} to speak...", NameOf(speaker)).c_str());
 		}
 
 		// Auto mode, every frame nothing is staged.
@@ -3137,6 +3139,80 @@ namespace SD::Camera
 			rngState ^= ++cueCount * 0x85EBCA6Bu;
 
 			TwoShotOnLine(turn, worthCutting);
+		}
+
+		// The next-person key: the next one within reach of the player, nearest first,
+		// takes the place of whoever the camera is on (the other of the two stays).
+		// Not filming, it starts a scene on the nearest, with the player.
+		void NextPerson()
+		{
+			if (staging && !sceneMode) {
+				Log::Info(Log::Category::kCamera, "Next-person key ignored: you are in a conversation of your own."sv);
+				return;
+			}
+			if (const auto why = staging ? std::string_view{} : SceneBlocker(false); !why.empty()) {
+				Log::Info(Log::Category::kCamera, "Next-person key ignored: {}."sv, why);
+				Notify(fmt::format("Can't film: {}.", why).c_str());
+				return;
+			}
+			auto* player = static_cast<RE::Actor*>(RE::PlayerCharacter::GetSingleton());
+			auto* lists = RE::ProcessLists::GetSingleton();
+			if (!player || !lists) {
+				return;
+			}
+			const float reach = static_cast<float>(std::clamp(Config::Int("Direction", "iSwitchRange", 1000), 150, 3000));
+
+			const auto  a = subject.get();
+			const auto  b = counterpart.get();
+			RE::Actor*  onCamera = nullptr;
+			RE::Actor*  keep = player;
+			if (staging) {
+				onCamera = SubjectIsNpc() ? a.get() : b.get();
+				if (!onCamera || onCamera == player) {
+					onCamera = a.get();
+				}
+				keep = onCamera == a.get() ? b.get() : a.get();
+			}
+
+			// Fighting or not, as the film key.
+			std::vector<std::pair<float, RE::NiPointer<RE::Actor>>> nearby;
+			for (auto& handle : lists->highActorHandles) {
+				auto actor = handle.get();
+				if (!actor || actor.get() == player || actor.get() == keep || !actor->Is3DLoaded() || actor->IsDead() ||
+					actor->IsDisabled()) {
+					continue;
+				}
+				if (const float d = Distance(player->GetPosition(), actor->GetPosition()); d <= reach) {
+					nearby.emplace_back(d, actor);
+				}
+			}
+			std::ranges::sort(nearby, {}, [](const auto& e) { return e.first; });
+			const auto at = std::ranges::find(nearby, onCamera, [](const auto& e) { return e.second.get(); });
+			const auto next = (at == nearby.end() || std::next(at) == nearby.end()) ? nearby.begin() : std::next(at);
+			if (next == nearby.end() || next->second.get() == onCamera) {
+				Log::Info(Log::Category::kCamera, "Next-person key: nobody else within {:.0f} units."sv, reach);
+				Notify(fmt::format("Nobody else within {:.0f} units.", reach).c_str());
+				return;
+			}
+
+			auto* who = next->second.get();
+			if (!staging) {
+				Dialogue::SceneCast cast{};
+				cast.speaker = who->GetHandle();
+				cast.other = player->GetHandle();
+				cast.how = "you, filming the nearest"sv;
+				cast.key = Dialogue::PairKey(who->GetFormID(), player->GetFormID());
+				if (!StartScene(cast, false)) {
+					return;
+				}
+			} else {
+				// As a line from them would: they're paired in and the camera goes to them.
+				ApplySceneCue(Pair(who, keep), 0, 0);
+				sceneLastHeard = who->GetFormID();
+			}
+			Log::Info(Log::Category::kCamera, "Next person: {} [{:08X}], {:.0f} units from you."sv, NameOf(who),
+				who->GetFormID(), next->first);
+			Notify(fmt::format("Filming {}.", NameOf(who)).c_str());
 		}
 
 		// Can this NPC join the filmed scene as its second half?
@@ -6612,6 +6688,9 @@ namespace SD::Camera
 			if (requestTalk.exchange(false, std::memory_order_relaxed)) {
 				Talk();
 			}
+			if (requestNextPerson.exchange(false, std::memory_order_relaxed)) {
+				NextPerson();
+			}
 			// After the film key, so "stop" then "film A B" in one poll switches pairs.
 			if (const auto pair = requestFilm.exchange(0, std::memory_order_relaxed)) {
 				FilmPair(static_cast<RE::FormID>(pair >> 32), static_cast<RE::FormID>(pair));
@@ -7448,6 +7527,11 @@ namespace SD::Camera
 	void Director::RequestTalk() noexcept
 	{
 		requestTalk.store(true, std::memory_order_relaxed);
+	}
+
+	void Director::RequestNextPerson() noexcept
+	{
+		requestNextPerson.store(true, std::memory_order_relaxed);
 	}
 
 	void Director::RequestFilm(RE::FormID a_speaker, RE::FormID a_other) noexcept

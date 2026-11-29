@@ -32,6 +32,7 @@ namespace SD::Core
 			case Action::kFraming:   return "iKeyFraming";
 			case Action::kFilmScene: return "iKeyFilmScene";
 			case Action::kTalk:      return "iKeyTalk";
+			case Action::kNextPerson: return "iKeyNextPerson";
 			default:                 return "iKeyNextAngle";
 			}
 		}
@@ -64,8 +65,9 @@ namespace SD::Core
 				// anywhere (the panel is usually opened outside a conversation), and so does
 				// the film key, which starts filming.
 				const auto filmKey = bindings[static_cast<std::size_t>(Action::kFilmScene)].load(std::memory_order_relaxed);
+				const auto nextKey = bindings[static_cast<std::size_t>(Action::kNextPerson)].load(std::memory_order_relaxed);
 				const bool staged = Camera::Director::Staging();
-				if (!capturing && !staged && filmKey == 0) {
+				if (!capturing && !staged && filmKey == 0 && nextKey == 0) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 
@@ -96,7 +98,7 @@ namespace SD::Core
 							continue;
 						}
 						const auto action = static_cast<Action>(i);
-						if (!staged && action != Action::kFilmScene) {
+						if (!staged && action != Action::kFilmScene && action != Action::kNextPerson) {
 							continue;
 						}
 						switch (action) {
@@ -108,6 +110,9 @@ namespace SD::Core
 							break;
 						case Action::kTalk:
 							Camera::Director::RequestTalk();
+							break;
+						case Action::kNextPerson:
+							Camera::Director::RequestNextPerson();
 							break;
 						default:
 							Camera::Director::RequestCut();
@@ -158,9 +163,9 @@ namespace SD::Core
 		}
 
 		Log::Info(Log::Category::kCore,
-			"Camera hotkeys listening: next angle {}, framing {}, film their conversation {}, make them talk {}."sv,
+			"Camera hotkeys listening: next angle {}, framing {}, film their conversation {}, make them talk {}, next person {}."sv,
 			KeyName(Binding(Action::kNextAngle)), KeyName(Binding(Action::kFraming)),
-			KeyName(Binding(Action::kFilmScene)), KeyName(Binding(Action::kTalk)));
+			KeyName(Binding(Action::kFilmScene)), KeyName(Binding(Action::kTalk)), KeyName(Binding(Action::kNextPerson)));
 	}
 
 	void Hotkeys::Refresh()
