@@ -304,6 +304,9 @@ namespace SD::Camera
 		// between two sizes of the same face, which nothing automatic is allowed to.
 		std::string_view forcedWhy{};
 		bool             cutByKey{ false };
+		// The angle key's cut, so the cut can say what it got (the framing key says
+		// its own).
+		bool             angleKeyCut{ false };
 
 		// In a filmed scene the person on screen left the pair, so the shot needs
 		// replacing. Not a forced cut: it waits a moment after the last one.
@@ -3207,6 +3210,11 @@ namespace SD::Camera
 				}
 			} else {
 				// As a line from them would: they're paired in and the camera goes to them.
+				// A Who To Look At choice would keep it off them, so it goes back to automatic.
+				if (framing != Framing::kAuto) {
+					Log::Info(Log::Category::kContinuity, "Framing back to automatic for the next person."sv);
+					framing = Framing::kAuto;
+				}
 				ApplySceneCue(Pair(who, keep), 0, 0);
 				sceneLastHeard = who->GetFormID();
 			}
@@ -4363,6 +4371,7 @@ namespace SD::Camera
 			turnSinceCut = false;
 			forcedCut = false;
 			cutByKey = false;
+			angleKeyCut = false;
 			forcedWhy = {};
 			linesSinceCut = 0;
 			cutEveryTarget = RollCutEvery();
@@ -4435,6 +4444,7 @@ namespace SD::Camera
 				StartProtectedSearch(recovery);
 				forcedCut = false;
 				cutByKey = false;
+				angleKeyCut = false;
 				forcedWhy = {};
 				cueSinceCut = false;
 				turnSinceCut = false;
@@ -5797,6 +5807,7 @@ namespace SD::Camera
 		framing = Framing::kAuto;
 		forcedCut = false;
 		cutByKey = false;
+		angleKeyCut = false;
 		forcedWhy = {};
 		requestCut.store(false, std::memory_order_relaxed);
 		requestFraming.store(false, std::memory_order_relaxed);
@@ -6729,6 +6740,7 @@ namespace SD::Camera
 					forcedCut = true;
 					forcedWhy = "by hand"sv;
 					cutByKey = true;
+					angleKeyCut = true;
 				}
 
 				if (wantShot >= 0) {
@@ -7238,6 +7250,9 @@ namespace SD::Camera
 			cutByKey = false;
 			const std::string_view forcedLabel = forcedWhy.empty() ? "shot unavailable"sv : forcedWhy;
 			forcedWhy = {};
+			if (std::exchange(angleKeyCut, false)) {
+				Notify(found && Drawable(next) ? fmt::format("Angle: {}", Name(next)).c_str() : "No other angle here.");
+			}
 			if (pairCut) {
 				pairCutPending = false;
 			}
