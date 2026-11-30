@@ -36,7 +36,8 @@ namespace SD::Dialogue
 	class SceneWatch
 	{
 	public:
-		// Every line spoken by someone other than the player, from LineWatch.
+		// Every line spoken by someone other than the player, from LineWatch. (Poll
+		// also returns the player's own subtitled lines, for a filmed scene.)
 		static void OnLine(RE::Actor* a_speaker, const RE::DialogueResponse* a_response);
 
 		// Lines between NPCs don't reach UpdateInDialogue (it only fires for lines

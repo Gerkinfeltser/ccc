@@ -270,16 +270,23 @@ namespace SD::Dialogue
 				auto& entry = entries[i];
 				auto  ref = entry.speaker.get();
 				auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
-				if (!actor || actor == static_cast<RE::Actor*>(a_player) || entry.text.empty()) {
+				if (!actor || entry.text.empty()) {
 					continue;
 				}
+				const bool you = actor == static_cast<RE::Actor*>(a_player);
 
 				const auto id = actor->GetFormID();
 				const auto previous = showing.find(id);
 				const bool fresh = previous == showing.end() || previous->second.text != entry.text;
 
 				// Combat barks aren't conversation; skip anyone fighting.
-				const bool counted = ref.get() != a_partner && !actor->IsInCombat();
+				const bool counted = !you && ref.get() != a_partner && !actor->IsInCombat();
+
+				// The player's own line goes to a filmed scene only (one the player started
+				// takes it as a turn), never into the history the film key and auto mode read.
+				if (fresh && you) {
+					a_heard.push_back(HeardLine{ actor->GetHandle(), entry.text });
+				}
 
 				Showing shown = fresh ? Showing{ std::move(entry.text), clock, counted } : std::move(previous->second);
 				if (fresh && counted) {

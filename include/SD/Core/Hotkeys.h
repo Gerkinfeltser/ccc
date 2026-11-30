@@ -20,6 +20,8 @@ namespace SD::Core
 			kNextAngle,  // cut now, ignoring the hold floor
 			kFraming,    // cycle automatic / them / you / the room
 			kFilmScene,  // film the conversation in front of you, or stop; works outside one
+			kTalk,       // while filming, ask SkyrimNet for a line from whoever is on camera
+			kNextPerson, // film the next person nearby; works outside a scene
 			kCount
 		};
 
